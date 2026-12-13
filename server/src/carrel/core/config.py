@@ -22,6 +22,10 @@ class Settings:
     # Empty means no check (standalone development only).
     token: str = field(default_factory=lambda: os.environ.get("CARREL_TOKEN", ""))
     model: str = field(default_factory=lambda: os.environ.get("CARREL_MODEL", "claude-opus-5-5"))
+    # With a key, Claude is called through the API; without one, through Claude Code.
+    api_key: str = field(default_factory=lambda: os.environ.get("ANTHROPIC_API_KEY", "").strip())
+    # Claude Code's `claude`, when it isn't on PATH or in one of the usual places.
+    claude_path: str = field(default_factory=lambda: os.environ.get("CARREL_CLAUDE", ""))
 
     @property
     def db_path(self) -> Path:

@@ -1,6 +1,6 @@
 [project]
 name = "carrel"
-version = "0.2.0"
+version = "0.3.0"
 description = "Carrel's server: books, pages and tutor threads, written with Claude."
 readme = "README.md"
 authors = [

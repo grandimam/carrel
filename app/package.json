@@ -1,7 +1,7 @@
 {
   "name": "carrel",
   "productName": "Carrel",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Name anything you want to learn. Get a book about it, written for you, with a tutor in the margin.",
   "private": true,
   "main": "./out/main/index.js",

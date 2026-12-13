@@ -68,7 +68,7 @@ conversation where it started.
 
 ### Install the app
 
-Download **Carrel-0.2.0-arm64.dmg** from the [latest release](https://github.com/grandimam/carrel/releases/latest)
+Download **Carrel-0.3.0-arm64.dmg** from the [latest release](https://github.com/grandimam/carrel/releases/latest)
 (Macs with Apple silicon), open it and drag Carrel to Applications.
 
 Carrel isn't notarized by Apple yet, so macOS stops it the first time. Open Carrel once,
@@ -95,17 +95,20 @@ After that, Carrel starts in a couple of seconds.
 
 ### Connect Claude
 
-The easiest way is to sign in with Anthropic's CLI:
+Carrel reaches Claude through [Claude Code](https://claude.com/claude-code), running `claude -p` on
+the account you sign in to it with. Install it and sign in once:
 
 ```sh
-brew install anthropics/tap/ant   # other platforms: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-ant auth login
+curl -fsSL https://claude.ai/install.sh | bash   # or: brew install --cask claude-code
+claude                                            # sign in, then quit
 ```
 
-This opens a browser tab where you sign in to the Claude Console (an account separate from claude.ai)
-and pick a workspace; usage is billed to that organization. When you run from source, you can set
-`ANTHROPIC_API_KEY` in your shell instead (the installed app, opened from Finder, doesn't see shell
-variables). Restart Carrel after either.
+Carrel looks for `claude` on your `PATH` and where the installers put it (`~/.local/bin`,
+`/opt/homebrew/bin`, `/usr/local/bin`). If yours is somewhere else, set `CARREL_CLAUDE` to its path.
+
+To use an API key instead, set `ANTHROPIC_API_KEY` in your shell and start Carrel from source (the
+installed app, opened from Finder, doesn't see shell variables). With a key set, Carrel calls the
+Claude API directly and doesn't use Claude Code.
 
 ### Try the sample book
 
@@ -156,7 +159,7 @@ flowchart LR
     api["FastAPI<br/>books · topics · threads<br/>library · search"]
     db[("SQLite")]
   end
-  claude["Claude API<br/>Opus 5.5 · web search · web fetch"]
+  claude["Claude<br/>through Claude Code,<br/>or the API with a key"]
   main -- "starts it on a free port,<br/>with a random token" --> api
   ui -- "HTTP and live streams,<br/>with that token" --> api
   api --> db
@@ -165,24 +168,28 @@ flowchart LR
 
 | Task | Where | How Claude is used |
 |---|---|---|
-| Researching a book | `server/src/carrel/books/research.py` | Web search and web fetch, recorded through tools; medium effort |
+| Researching a book | `server/src/carrel/books/research.py` | Web search and web fetch, each step recorded as it finishes; medium effort |
 | Drafting, checking and revising the outline | `books/outline.py` | Structured JSON output, shown part by part as it arrives; medium effort |
 | Writing a page | `topics/writer.py` | Streamed into the page as it's written; medium effort |
 | Tutor replies | `threads/tutor.py` | Streamed, with the conversation cached between turns; low effort |
 
-Every request goes through `server/src/carrel/core/claude.py`, which streams responses, retries a
-declined request on Anthropic's recommended fallback model, and turns errors into messages you can
-act on.
+Every request goes through `server/src/carrel/core/claude.py`. Without a key it runs `claude -p`
+(`core/claude_code.py`) with Carrel's own system prompt, your Claude Code customizations turned off
+and nothing added to your session history. With a key it calls the API and retries a declined request
+on Anthropic's recommended fallback model. Either way, errors become messages you can act on.
 
-**What costs money.** Proposing a book runs web searches and fetches (billed per search, plus the
-tokens read) and drafts the outline. Each page is written once. Each thread reply is one request.
-Reading pages that are already written is free.
+**What uses Claude.** Proposing a book runs web searches and fetches and drafts the outline. Each page
+is written once. Each thread reply is one request. Reading pages that are already written uses
+nothing. Through Claude Code this counts toward your account's usage limits; with a key it's billed
+to the key's organization.
 
 ## Configuration
 
 | Variable | What it does |
 |---|---|
 | `CARREL_MODEL` | The Claude model for every task (default `claude-opus-5-5`) |
+| `CARREL_CLAUDE` | Path to Claude Code's `claude`, if Carrel doesn't find it |
+| `ANTHROPIC_API_KEY` | Call the Claude API with this key instead of going through Claude Code |
 | `CARREL_UV` | Path to `uv`, if it isn't on `PATH` |
 | `CARREL_API_URL` | Use a server you started yourself instead of starting one |
 | `CARREL_TOKEN` | The token that server expects, if it has one |
@@ -212,7 +219,7 @@ cd server && uv run carrel --data-dir .data serve --port 8765 --reload
 cd app && CARREL_API_URL=http://127.0.0.1:8765 npm run dev
 ```
 
-Checks (the tests make no API calls):
+Checks (the tests make no Claude calls):
 
 ```sh
 cd server && uv run pytest

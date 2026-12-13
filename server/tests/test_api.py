@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from typing import Any
 
 import pytest
@@ -15,7 +16,7 @@ from carrel.app import create_app
 from carrel.books import outline, research
 from carrel.books.research import Found
 from carrel.books.schemas import BookInputs, Outline, OutlinePart, OutlineTopic
-from carrel.core import claude
+from carrel.core import claude, claude_code
 from carrel.core.claude import ClaudeError
 from carrel.core.config import settings
 from carrel.threads import tutor
@@ -242,7 +243,30 @@ class Reply:
         self.container = None
 
 
+class Row:
+    def __init__(self, i: int, title: str) -> None:
+        self.id, self.title, self.kind, self.author, self.url = i, title, "book", "", ""
+
+
+class RecordingHooks:
+    """Research hooks that note each call; found sources are numbered after the reader's own."""
+
+    def __init__(self, mine: list[Row]) -> None:
+        self.mine = mine
+        self.calls: list[tuple[str, Any]] = []
+
+    def understood(self, summary: str) -> None: self.calls.append(("understood", summary))
+    def searching(self, query: str) -> None: self.calls.append(("searching", query))
+    def reading(self, url: str) -> None: self.calls.append(("reading", url))
+    def contents(self, tocs: dict) -> None: self.calls.append(("contents", tocs))
+
+    def found(self, sources: list[Found]) -> list:
+        self.calls.append(("found", [s.title for s in sources]))
+        return [*self.mine, Row(len(self.mine) + 1, sources[0].title)]
+
+
 def test_research_loop_follows_the_tool_calls(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "api_key", "sk-ant-test")
     replies = iter([
         Reply("tool_use",
               Block(type="server_tool_use", id="s1", name="web_search", input={"query": "sourdough books"}),
@@ -269,26 +293,11 @@ def test_research_loop_follows_the_tool_calls(monkeypatch) -> None:
 
     monkeypatch.setattr(claude, "message", fake_message)
 
-    class Rows:
-        def __init__(self, i: int, title: str) -> None:
-            self.id, self.title, self.kind, self.author, self.url = i, title, "book", "", ""
-
-    calls: list[tuple[str, Any]] = []
-    mine = [Rows(1, "Flour Water Salt Yeast")]
-
-    class Hooks:
-        def understood(self, summary: str) -> None: calls.append(("understood", summary))
-        def searching(self, query: str) -> None: calls.append(("searching", query))
-        def reading(self, url: str) -> None: calls.append(("reading", url))
-        def found(self, sources: list[Found]) -> list:
-            calls.append(("found", [s.title for s in sources]))
-            return [*mine, Rows(2, sources[0].title)]
-        def contents(self, tocs: dict) -> None: calls.append(("contents", tocs))
-
+    hooks = RecordingHooks([Row(1, "Flour Water Salt Yeast")])
     inputs = BookInputs(area="Bread", sources=[{"kind": "book", "title": "Flour Water Salt Yeast"}])
-    asyncio.run(research.research(inputs, mine, Hooks()))  # type: ignore[arg-type]
+    asyncio.run(research.research(inputs, hooks.mine, hooks))  # type: ignore[arg-type]
 
-    assert calls == [
+    assert hooks.calls == [
         ("searching", "sourdough books"),
         ("understood", "Bread, for a home baker."),
         ("searching", "bread"),
@@ -322,27 +331,192 @@ def test_echo_drops_the_declined_attempt_before_a_fallback() -> None:
     ]
 
 
+def test_research_runs_in_steps_through_claude_code(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "api_key", "")
+    answers = iter([
+        {"summary": "Bread, for a home baker."},
+        {"sources": [{"kind": "book", "title": "Tartine Bread", "author": "Chad Robertson", "url": ""}]},
+        {"contents": [{"source": 2, "titles": ["Basic country bread"]}, {"source": 9, "titles": ["Out of range"]}]},
+    ])
+    asked: list[dict[str, Any]] = []
+
+    async def fake_complete_json(**kwargs: Any) -> str:
+        asked.append(kwargs)
+        for tool in kwargs.get("tools", []):
+            kwargs["on_tool"](tool, {"WebSearch": {"query": "sourdough books"}, "WebFetch": {"url": "https://example.com/toc"}}[tool])
+        return json.dumps(next(answers))
+
+    monkeypatch.setattr(claude_code, "complete_json", fake_complete_json)
+    hooks = RecordingHooks([Row(1, "Flour Water Salt Yeast")])
+    inputs = BookInputs(area="Bread", sources=[{"kind": "book", "title": "Flour Water Salt Yeast"}])
+    asyncio.run(research.research(inputs, hooks.mine, hooks))  # type: ignore[arg-type]
+
+    assert hooks.calls == [
+        ("understood", "Bread, for a home baker."),
+        ("searching", "sourdough books"),
+        ("found", ["Tartine Bread"]),
+        ("reading", "https://example.com/toc"),
+        ("contents", {2: ["Basic country bread"]}),
+    ]
+    prompts = [a["messages"][0]["content"] for a in asked]
+    assert [a.get("tools", []) for a in asked] == [[], ["WebSearch"], ["WebFetch"]]
+    assert "My sources:\n1. Flour Water Salt Yeast (book)" in prompts[0]
+    assert "The area, restated: Bread, for a home baker." in prompts[1]
+    assert "Sources:\n1. Flour Water Salt Yeast (book)\n2. Tartine Bread (book)" in prompts[2]
+
+
+# ---- Claude Code ------------------------------------------------------------
+
+FAKE_CLAUDE = """\
+import json, os, sys
+args = sys.argv[1:]
+with open(args[args.index("--system-prompt-file") + 1]) as f:
+    system = f.read()
+with open(os.environ["FAKE_CLAUDE_LOG"], "w") as log:
+    json.dump({"args": args, "prompt": sys.stdin.read(), "system": system,
+               "max_tokens": os.environ.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS")}, log)
+with open(os.environ["FAKE_CLAUDE_OUTPUT"]) as f:
+    sys.stdout.write(f.read())
+sys.exit(int(os.environ["FAKE_CLAUDE_EXIT"]))
+"""
+
+
+@pytest.fixture
+def fake_claude(tmp_path, monkeypatch) -> Callable[..., Callable[[], dict[str, Any]]]:
+    """A stand-in `claude` that prints the given stream-json messages; returns how it was called."""
+    script = tmp_path / "bin" / "claude"
+    script.parent.mkdir()
+    script.write_text(f"#!{sys.executable}\n{FAKE_CLAUDE}")
+    script.chmod(0o755)
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(settings, "api_key", "")
+    monkeypatch.setattr(settings, "claude_path", str(script))
+    monkeypatch.setenv("FAKE_CLAUDE_LOG", str(tmp_path / "call.json"))
+    monkeypatch.setenv("FAKE_CLAUDE_OUTPUT", str(tmp_path / "output.jsonl"))
+
+    def respond(*messages: dict[str, Any], exit_code: int = 0) -> Callable[[], dict[str, Any]]:
+        (tmp_path / "output.jsonl").write_text("".join(json.dumps(m) + "\n" for m in messages))
+        monkeypatch.setenv("FAKE_CLAUDE_EXIT", str(exit_code))
+        return lambda: json.loads((tmp_path / "call.json").read_text())
+
+    return respond
+
+
+def _event(event: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "stream_event", "parent_tool_use_id": None, "event": event}
+
+
+def _result(**fields: Any) -> dict[str, Any]:
+    return {"type": "result", "subtype": "success", "is_error": False, "result": "", **fields}
+
+
+def _arg(args: list[str], flag: str) -> str:
+    return args[args.index(flag) + 1]
+
+
+def test_claude_code_streams_a_reply(fake_claude) -> None:
+    call = fake_claude(
+        {"type": "system", "subtype": "init"},
+        _event({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+        _event({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Kneading "}}),
+        _event({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "builds gluten."}}),
+        {"type": "assistant", "parent_tool_use_id": None, "message": {"content": [{"type": "text", "text": "Kneading builds gluten."}]}},
+        _result(result="Kneading builds gluten."),
+    )
+    system = [{"type": "text", "text": "Be brief."}, {"type": "text", "text": "The book.", "cache_control": {"type": "ephemeral"}}]
+    history = [
+        {"role": "user", "content": "What is gluten?"},
+        {"role": "assistant", "content": "A protein network."},
+        {"role": "user", "content": "Why knead?"},
+    ]
+
+    async def reply() -> list[str]:
+        return [t async for t in claude.stream_text(system=system, messages=history, effort="low", max_tokens=16000)]
+
+    assert asyncio.run(reply()) == ["Kneading ", "builds gluten."]
+    sent = call()
+    assert sent["system"] == "Be brief.\n\nThe book."
+    assert "<user>\nWhat is gluten?\n</user>\n<assistant>\nA protein network.\n</assistant>" in sent["prompt"]
+    assert sent["prompt"].endswith("Reply to the user's new message:\nWhy knead?")
+    args = sent["args"]
+    assert _arg(args, "--model") == settings.model and _arg(args, "--effort") == "low"
+    assert _arg(args, "--tools") == "" and "--allowedTools" not in args and "--json-schema" not in args
+    assert {"-p", "--safe-mode", "--no-session-persistence"} <= set(args)
+    assert sent["max_tokens"] == "16000"
+    assert list((settings.data_dir / "claude").iterdir()) == []  # the system prompt file is gone
+
+
+def test_claude_code_returns_structured_output(fake_claude) -> None:
+    def structured(partial: str) -> dict[str, Any]:
+        return _event({"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": partial}})
+
+    call = fake_claude(
+        {"type": "assistant", "parent_tool_use_id": None, "message": {"content": [
+            {"type": "tool_use", "name": "WebSearch", "input": {"query": "bread books"}}]}},
+        {"type": "assistant", "parent_tool_use_id": "toolu_1", "message": {"content": [
+            {"type": "tool_use", "name": "WebFetch", "input": {"url": "https://inside.a.subagent"}}]}},
+        _event({"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "name": "StructuredOutput"}}),
+        structured('{"title": "Br'),
+        _event({"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "name": "StructuredOutput"}}),
+        structured('{"title": "Bre'),
+        structured('ad"}'),
+        {"type": "assistant", "parent_tool_use_id": None, "message": {"content": [
+            {"type": "tool_use", "name": "StructuredOutput", "input": {"title": "Bread"}}]}},
+        _result(structured_output={"title": "Bread"}),
+    )
+    partials: list[str] = []
+    tools: list[tuple[str, dict]] = []
+    text = asyncio.run(claude_code.complete_json(
+        system="Outline books.",
+        messages=[{"role": "user", "content": "Outline bread."}],
+        schema={"type": "object"},
+        effort="medium",
+        max_tokens=32000,
+        on_text=partials.append,
+        tools=["WebSearch"],
+        on_tool=lambda name, args: tools.append((name, args)),
+    ))
+    assert json.loads(text) == {"title": "Bread"}
+    assert partials == ['{"title": "Br', '{"title": "Bre', '{"title": "Bread"}']  # a retried answer starts over
+    assert tools == [("WebSearch", {"query": "bread books"})]
+    sent = call()
+    assert sent["prompt"] == "Outline bread."
+    assert _arg(sent["args"], "--tools") == "WebSearch" == _arg(sent["args"], "--allowedTools")
+    assert json.loads(_arg(sent["args"], "--json-schema")) == {"type": "object"}
+
+    fake_claude(_result(result="Here you go."))
+    with pytest.raises(ClaudeError, match="without the expected structure"):
+        asyncio.run(claude.complete_json(system="s", messages=[{"role": "user", "content": "x"}], schema={}, effort="low", max_tokens=10))
+
+
+def test_claude_code_failures_say_what_to_do(fake_claude, tmp_path, monkeypatch) -> None:
+    async def reply() -> str:
+        return "".join([t async for t in claude.stream_text(
+            system="s", messages=[{"role": "user", "content": "Hi"}], effort="low", max_tokens=10
+        )])
+
+    fake_claude(_result(is_error=True, api_error="no_credential", result="Not logged in · Please run /login"), exit_code=1)
+    with pytest.raises(ClaudeError, match="Run `claude` in a terminal, sign in"):
+        asyncio.run(reply())
+
+    fake_claude(_result(is_error=True, result="You've hit your limit · resets 3pm"), exit_code=1)
+    with pytest.raises(ClaudeError, match="^Claude Code: You've hit your limit · resets 3pm$"):
+        asyncio.run(reply())
+
+    fake_claude(_result(stop_reason="refusal"))
+    with pytest.raises(ClaudeError, match="declined"):
+        asyncio.run(reply())
+
+    fake_claude(exit_code=3)
+    with pytest.raises(ClaudeError, match=r"stopped without answering \(exit code 3\)"):
+        asyncio.run(reply())
+
+    monkeypatch.setattr(settings, "claude_path", str(tmp_path / "nowhere" / "claude"))
+    with pytest.raises(ClaudeError, match="isn't installed"):
+        asyncio.run(reply())
+
+
 # ---- reading ----------------------------------------------------------------
-
-
-def test_missing_credentials_say_how_to_sign_in(monkeypatch) -> None:
-    class Unauthenticated:
-        """Fails the way the SDK does when it finds no credentials at all."""
-
-        class beta:
-            class messages:
-                @staticmethod
-                def stream(**_params: Any) -> Any:
-                    raise TypeError('"Could not resolve authentication method. Expected one of api_key, ..."')
-
-    monkeypatch.setattr(claude, "client", lambda: Unauthenticated)
-
-    async def write() -> None:
-        async for _ in claude.stream_text(system="s", messages=[], effort="low", max_tokens=10):
-            pass
-
-    with pytest.raises(ClaudeError, match="ant auth login"):
-        asyncio.run(write())
 
 
 def test_page_is_written_on_first_open(client: TestClient) -> None:

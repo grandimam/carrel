@@ -1,10 +1,15 @@
-"""Claude access shared by the domains: one async client, streamed text, JSON output.
+"""Claude access shared by the domains: streamed text, JSON output, a tool loop.
 
 Each domain keeps its own prompts (``books/research.py``, ``books/outline.py``,
-``topics/writer.py``, ``threads/tutor.py``) and calls :func:`stream_text`,
-:func:`complete_json` or, for a tool loop, :func:`message` and :func:`echo`.
-Every request opts into server-side refusal fallback, so a request a safety
-classifier declines is re-run on Anthropic's recommended fallback model.
+``topics/writer.py``, ``threads/tutor.py``) and calls :func:`stream_text` or
+:func:`complete_json`, which reach Claude one of two ways:
+
+- With ANTHROPIC_API_KEY set, through the Claude API with that key. Every
+  request opts into server-side refusal fallback, so a request a safety
+  classifier declines is re-run on Anthropic's recommended fallback model.
+  Research runs its own tool loop on :func:`message` and :func:`echo`.
+- Otherwise through Claude Code (``claude -p``) on the reader's own sign-in;
+  see :mod:`.claude_code`.
 """
 
 from __future__ import annotations
@@ -24,14 +29,19 @@ Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
-NOT_SIGNED_IN = (
-    "Claude isn't set up on this machine. Run `ant auth login` "
-    "(or set ANTHROPIC_API_KEY), then restart Carrel."
+KEY_REJECTED = (
+    "Claude didn't accept ANTHROPIC_API_KEY. Fix the key, or unset it to use Claude Code, "
+    "then restart Carrel."
 )
 
 
 class ClaudeError(Exception):
     """A failure worth showing to the reader as-is."""
+
+
+def uses_api() -> bool:
+    """Whether requests go to the Claude API with a key, not through Claude Code."""
+    return bool(settings.api_key)
 
 
 _client: anthropic.AsyncAnthropic | None = None
@@ -40,11 +50,8 @@ _client: anthropic.AsyncAnthropic | None = None
 def client() -> anthropic.AsyncAnthropic:
     global _client
     if _client is None:
-        try:
-            # Resolves ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN or an `ant auth login` profile.
-            _client = anthropic.AsyncAnthropic()
-        except anthropic.AnthropicError as exc:
-            raise ClaudeError(NOT_SIGNED_IN) from exc
+        # The key only: no other credentials the SDK would otherwise look for.
+        _client = anthropic.AsyncAnthropic(api_key=settings.api_key)
     return _client
 
 
@@ -83,7 +90,7 @@ def _request(
 def _translate(exc: Exception) -> ClaudeError:
     """Map SDK errors, most specific first, to a message the reader can act on."""
     if isinstance(exc, anthropic.AuthenticationError):
-        return ClaudeError(NOT_SIGNED_IN)
+        return ClaudeError(KEY_REJECTED)
     if isinstance(exc, anthropic.PermissionDeniedError):
         return ClaudeError(f"Your Claude account can't use {settings.model}.")
     if isinstance(exc, anthropic.NotFoundError):
@@ -99,8 +106,6 @@ def _translate(exc: Exception) -> ClaudeError:
     if isinstance(exc, anthropic.APIConnectionError):
         return ClaudeError("Can't reach Claude. Check your connection and try again.")
     if isinstance(exc, anthropic.AnthropicError):
-        if "auth" in str(exc).lower() or "api_key" in str(exc).lower():
-            return ClaudeError(NOT_SIGNED_IN)
         return ClaudeError(f"Claude request failed: {exc}")
     raise exc
 
@@ -113,11 +118,6 @@ async def _stream(params: dict[str, Any]) -> AsyncIterator[Any]:
             yield stream
     except anthropic.AnthropicError as exc:
         raise _translate(exc) from exc
-    except TypeError as exc:
-        # With no credentials anywhere, the SDK fails as it builds the request.
-        if "authentication method" in str(exc):
-            raise ClaudeError(NOT_SIGNED_IN) from exc
-        raise
 
 
 def _check_stop(message: Any) -> None:
@@ -137,6 +137,14 @@ async def stream_text(
     cache: bool = False,
 ) -> AsyncIterator[str]:
     """Yield text as Claude writes it. Raises :class:`ClaudeError` on failure or refusal."""
+    if not uses_api():
+        from . import claude_code  # it imports this module
+
+        async for text in claude_code.stream_text(
+            system=system, messages=messages, effort=effort, max_tokens=max_tokens
+        ):
+            yield text
+        return
     params = _request(
         system=system, messages=messages, effort=effort, max_tokens=max_tokens, cache=cache
     )
@@ -162,6 +170,12 @@ async def complete_json(
     partial result. After a mid-stream fallback the next model continues the
     same text, so the deltas always concatenate into one document.
     """
+    if not uses_api():
+        from . import claude_code  # it imports this module
+
+        return await claude_code.complete_json(
+            system=system, messages=messages, schema=schema, effort=effort, max_tokens=max_tokens, on_text=on_text
+        )
     params = _request(
         system=system,
         messages=messages,
@@ -195,7 +209,7 @@ async def message(
     cache: bool = False,
     on_block: Callable[[Any], None] | None = None,
 ) -> Any:
-    """One streamed request; returns the final message. For tool loops.
+    """One streamed API request; returns the final message. For tool loops.
 
     ``on_block`` gets each content block as it completes (a search query, a
     fetch, a tool call), so callers can report progress before the turn ends.
