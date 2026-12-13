@@ -71,7 +71,7 @@ conversation where it started.
 Download **Carrel-0.2.0-arm64.dmg** from the [latest release](https://github.com/grandimam/carrel/releases/latest)
 (Macs with Apple silicon), open it and drag Carrel to Applications.
 
-This first release isn't notarized by Apple yet, so macOS stops it the first time. Open Carrel once,
+Carrel isn't notarized by Apple yet, so macOS stops it the first time. Open Carrel once,
 then go to **System Settings → Privacy & Security** and choose **Open Anyway**. Or, in Terminal:
 
 ```sh
