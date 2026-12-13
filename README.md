@@ -68,7 +68,7 @@ conversation where it started.
 
 ### Install the app
 
-Download **Carrel-0.1.0-arm64.dmg** from the [latest release](https://github.com/grandimam/carrel/releases/latest)
+Download **Carrel-0.2.0-arm64.dmg** from the [latest release](https://github.com/grandimam/carrel/releases/latest)
 (Macs with Apple silicon), open it and drag Carrel to Applications.
 
 This first release isn't notarized by Apple yet, so macOS stops it the first time. Open Carrel once,
@@ -126,6 +126,9 @@ the file's text as its page. A README at the top names the book and becomes its 
 start threads on these pages like any other.
 
 ```sh
+# The installed app
+/Applications/Carrel.app/Contents/Resources/server/carrel-server --data-dir "$HOME/Library/Application Support/Carrel" import ~/notes/my-book
+
 # From source
 cd server && uv run carrel --data-dir "$HOME/Library/Application Support/Carrel" import ~/notes/my-book
 ```
