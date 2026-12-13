@@ -68,7 +68,7 @@ conversation where it started.
 
 ### Install the app
 
-Download **Carrel-0.3.0-arm64.dmg** from the [latest release](https://github.com/grandimam/carrel/releases/latest)
+Download **Carrel-0.3.1-arm64.dmg** from the [latest release](https://github.com/grandimam/carrel/releases/latest)
 (Macs with Apple silicon), open it and drag Carrel to Applications.
 
 Carrel isn't notarized by Apple yet, so macOS stops it the first time. Open Carrel once,

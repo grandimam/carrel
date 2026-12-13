@@ -1,12 +1,13 @@
 /** A book's contents: its parts and topics, with reading progress. */
 import { useQueryClient } from '@tanstack/react-query'
-import { MoreHorizontal, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, MoreHorizontal, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { BookCover } from '@/components/book-cover'
 import { Eyebrow, Meta, Notice, Num, Page, Progress, ReadMark, ThreadCount } from '@/components/common'
 import { AppShell } from '@/components/shell/app-shell'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,7 +28,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { api } from '@/lib/api'
 import { pad, plural } from '@/lib/format'
-import type { BookDetail } from '@/lib/types'
+import type { BookDetail, TopicOut } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { keys, useBook } from './queries'
 
@@ -63,6 +64,76 @@ function DeleteBook({ book, open, onOpenChange }: { book: BookDetail; open: bool
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  )
+}
+
+/** The parts the reader has collapsed in a book, remembered between visits. */
+function useCollapsedParts(bookId: number) {
+  const key = `carrel:collapsed-parts:${bookId}`
+  const [collapsed, setCollapsed] = useState<number[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? '[]') as number[]
+    } catch {
+      return []
+    }
+  })
+  const setOpen = (partId: number, open: boolean) => {
+    const next = open ? collapsed.filter((id) => id !== partId) : [...collapsed, partId]
+    setCollapsed(next)
+    localStorage.setItem(key, JSON.stringify(next))
+  }
+  return [collapsed, setOpen] as const
+}
+
+/** The parts one below another, each opening and closing on its heading. */
+function Parts({ book, current }: { book: BookDetail; current?: TopicOut }) {
+  const [collapsed, setOpen] = useCollapsedParts(book.id)
+  return (
+    <div className="flex flex-col gap-5">
+      {book.parts.map((part) => (
+        <Collapsible
+          key={part.id}
+          asChild
+          open={!collapsed.includes(part.id)}
+          onOpenChange={(open) => setOpen(part.id, open)}
+        >
+          <section className="flex flex-col gap-px rounded-lg border border-line bg-surface p-2 shadow-e1">
+            <CollapsibleTrigger className="group flex w-full items-baseline gap-2.5 rounded-md px-3 pt-3 pb-3.5 text-left hover:bg-hover">
+              <ChevronRight className="size-4 self-center text-ink-3 group-data-[state=open]:hidden" strokeWidth={1.75} aria-hidden />
+              <ChevronDown className="hidden size-4 self-center text-ink-3 group-data-[state=open]:block" strokeWidth={1.75} aria-hidden />
+              <Eyebrow>Part {part.position}</Eyebrow>
+              <h2 className="m-0 flex-1 font-serif text-[22px] leading-[1.08] font-medium tracking-[-0.02em]">
+                {part.title}
+              </h2>
+              <Meta>{plural(part.topics.length, 'topic')}</Meta>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="flex flex-col gap-px">
+              {part.topics.map((topic) => {
+                const isCurrent = topic.id === current?.id
+                return (
+                  <Link
+                    key={topic.id}
+                    to={`/books/${book.id}/topics/${topic.id}`}
+                    title={topic.brief}
+                    aria-current={isCurrent ? 'true' : undefined}
+                    className={cn(
+                      'flex min-h-9 items-center gap-3 rounded-md px-3 py-[5px] text-[14px] hover:bg-hover',
+                      isCurrent && 'bg-brand-soft font-medium hover:bg-brand-soft',
+                    )}
+                  >
+                    <Num n={topic.number} className={cn(isCurrent && 'text-brand')} />
+                    <span className="min-w-0 flex-1">{topic.title}</span>
+                    {isCurrent && <Eyebrow>Reading</Eyebrow>}
+                    <ThreadCount count={topic.thread_count} />
+                    {topic.read && <ReadMark />}
+                  </Link>
+                )
+              })}
+            </CollapsibleContent>
+          </section>
+        </Collapsible>
+      ))}
+    </div>
   )
 }
 
@@ -136,40 +207,7 @@ export function ContentsPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] items-start gap-5">
-              {data.parts.map((part) => (
-                <section key={part.id} className="flex flex-col gap-px rounded-lg border border-line bg-surface p-2 shadow-e1">
-                  <div className="flex items-baseline gap-2.5 px-3 pt-3 pb-3.5">
-                    <Eyebrow>Part {part.position}</Eyebrow>
-                    <h2 className="m-0 flex-1 font-serif text-[22px] leading-[1.08] font-medium tracking-[-0.02em]">
-                      {part.title}
-                    </h2>
-                    <Meta>{plural(part.topics.length, 'topic')}</Meta>
-                  </div>
-                  {part.topics.map((topic) => {
-                    const isCurrent = topic.id === current?.id
-                    return (
-                      <Link
-                        key={topic.id}
-                        to={`/books/${data.id}/topics/${topic.id}`}
-                        title={topic.brief}
-                        aria-current={isCurrent ? 'true' : undefined}
-                        className={cn(
-                          'flex min-h-9 items-center gap-3 rounded-md px-3 py-[5px] text-[14px] hover:bg-hover',
-                          isCurrent && 'bg-brand-soft font-medium hover:bg-brand-soft',
-                        )}
-                      >
-                        <Num n={topic.number} className={cn(isCurrent && 'text-brand')} />
-                        <span className="min-w-0 flex-1">{topic.title}</span>
-                        {isCurrent && <Eyebrow>Reading</Eyebrow>}
-                        <ThreadCount count={topic.thread_count} />
-                        {topic.read && <ReadMark />}
-                      </Link>
-                    )
-                  })}
-                </section>
-              ))}
-            </div>
+            <Parts key={data.id} book={data} current={current} />
             <DeleteBook book={data} open={confirming} onOpenChange={setConfirming} />
           </>
         )}
