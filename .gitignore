@@ -1,0 +1,18 @@
+# App (Electron)
+node_modules/
+app/out/
+app/dist/
+*.tsbuildinfo
+
+# Server (Python)
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+server/.data/
+server/build/
+server/dist/
+
+# Local
+.DS_Store
+.env

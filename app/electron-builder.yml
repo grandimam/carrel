@@ -1,0 +1,27 @@
+# Packages Carrel with the frozen server inside. Build with `npm run dist:mac`.
+appId: io.github.grandimam.carrel
+productName: Carrel
+copyright: Copyright © 2026 grandimam
+directories:
+  output: dist
+files:
+  - out/**
+  - resources/icon.png
+  - package.json
+# The frozen server (see server/packaging/) runs from Contents/Resources/server.
+extraResources:
+  - from: ../server/dist/carrel-server
+    to: server
+mac:
+  target:
+    - target: dmg
+      arch: arm64
+  category: public.app-category.education
+  icon: resources/icon.png
+  # No Developer ID yet: sign ad hoc, so the app runs on Apple silicon but
+  # macOS asks the reader to confirm it the first time.
+  identity: '-'
+  hardenedRuntime: false
+  notarize: false
+dmg:
+  artifactName: Carrel-${version}-${arch}.dmg

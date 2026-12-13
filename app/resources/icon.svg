@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!--
+    Carrel's app icon: logo B (Margin), a page with a note in its margin, on the dark tile.
+    Laid out on the macOS icon grid: an 824px tile with a 100px margin for the shadow.
+    The mark is 46/72 of the tile, as in the design. Render with `npm run icons`.
+  -->
+  <defs>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#17181A" flood-opacity="0.35" />
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="194" fill="#17181A" filter="url(#shadow)" />
+  <g transform="translate(248.8 248.8) scale(8.225)">
+    <rect x="10" y="11" width="26" height="42" rx="4.5" fill="#F4F4F1" />
+    <path d="M41 24v10l-5-5z" fill="#7C96FF" />
+    <rect x="40" y="17" width="15" height="23" rx="4.5" fill="#7C96FF" />
+  </g>
+</svg>

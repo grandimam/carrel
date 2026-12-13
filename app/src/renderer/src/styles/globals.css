@@ -1,0 +1,198 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/schibsted-grotesk/wght.css";
+@import "@fontsource-variable/literata/opsz.css";
+@import "@fontsource-variable/literata/opsz-italic.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
+
+/*
+ * Carrel's design tokens (from the "Learning IDE" canvas), exposed both under
+ * shadcn's variable names, so the stock components pick them up, and under
+ * the design's own names for app-specific surfaces.
+ */
+:root {
+  /* design palette */
+  --ground: #f4f4f1;
+  --surface: #ffffff;
+  --sunken: #eaeae6;
+  --line: #e3e2dd;
+  --line-strong: #cdccc6;
+  --ink: #17181a;
+  --ink-2: #4e5157;
+  --ink-3: #666a70;
+  --read: #25272b;
+  --brand: #1f45d6;
+  --brand-soft: #e4eafc;
+  --ok: #1a6b3d;
+  --ok-soft: #e1f1e7;
+  --hover: rgb(23 24 26 / 0.05);
+  --pressed: rgb(23 24 26 / 0.09);
+
+  /* shadcn roles */
+  --radius: 6px;
+  --background: var(--ground);
+  --foreground: var(--ink);
+  --card: var(--surface);
+  --card-foreground: var(--ink);
+  --popover: var(--surface);
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: #ffffff;
+  --secondary: var(--sunken);
+  --secondary-foreground: var(--ink);
+  --muted: var(--sunken);
+  --muted-foreground: var(--ink-3);
+  --accent: var(--hover);
+  --accent-foreground: var(--ink);
+  --destructive: #b42318;
+  --border: var(--line);
+  --input: var(--line-strong);
+  --ring: var(--brand);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-ground: var(--ground);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-read: var(--read);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-hover: var(--hover);
+  --color-pressed: var(--pressed);
+
+  --font-sans: "Schibsted Grotesk Variable", system-ui, sans-serif;
+  --font-serif: "Literata Variable", Georgia, serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  --radius-sm: 4px;
+  --radius-md: var(--radius);
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+
+  --shadow-e1: 0 1px 1px rgb(23 24 26 / 0.05);
+  --shadow-e2: 0 1px 2px rgb(23 24 26 / 0.08), 0 12px 28px -10px rgb(23 24 26 / 0.22);
+  --shadow-btn: 0 1px 2px rgb(23 24 26 / 0.25);
+  --shadow-seg: 0 1px 2px rgb(23 24 26 / 0.14);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.4;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  /* The design's focus ring: a white gap, then the brand blue. */
+  :focus-visible {
+    outline: 0;
+    box-shadow:
+      0 0 0 2px var(--surface),
+      0 0 0 4px var(--brand);
+  }
+  ::selection {
+    background: rgb(31 69 214 / 0.18);
+  }
+}
+
+@layer components {
+  /* Electron: the header doubles as the window's title bar. */
+  .drag {
+    -webkit-app-region: drag;
+  }
+  .drag :is(a, button, input, [role="button"], [data-no-drag]) {
+    -webkit-app-region: no-drag;
+  }
+
+  /* A thread's anchor in the page. */
+  mark.quote {
+    background: rgb(31 69 214 / 0.18);
+    color: inherit;
+    padding: 3px 0;
+    border-radius: 2px;
+    cursor: pointer;
+  }
+  mark.quote:hover {
+    background: rgb(31 69 214 / 0.28);
+  }
+
+  /* Text that streams in ends with the design's blinking caret. */
+  .streaming > :is(p, li, ul, ol, h2, h3):last-child::after,
+  .streaming > :is(ul, ol):last-child > li:last-child::after {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 1.05em;
+    margin-left: 3px;
+    vertical-align: -3px;
+    border-radius: 1px;
+    background: var(--brand);
+    animation: caret 1s steps(2) infinite;
+  }
+  .streaming > :is(ul, ol):last-child::after {
+    content: none;
+  }
+
+  /* Loading placeholders. */
+  .skeleton-bar {
+    background: linear-gradient(90deg, var(--sunken) 25%, var(--ground) 50%, var(--sunken) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s linear infinite;
+  }
+}
+
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-bar,
+  .streaming *::after {
+    animation: none;
+  }
+}
