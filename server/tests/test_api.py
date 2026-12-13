@@ -461,3 +461,56 @@ def test_new_answers_keep_a_files_text(client: TestClient) -> None:
     settled(client, created["id"])
     from carrel.books import store
     assert [s.text for s in store.sources(created["id"])] == [notes["text"]]
+
+
+# ---- importing a folder -----------------------------------------------------
+
+
+def test_import_a_folder_of_markdown(client: TestClient, tmp_path) -> None:
+    from carrel.importer import import_folder
+
+    folder = tmp_path / "field-notes"
+    files = {
+        "README.md": "# Field notes\n\n*Notes on things.*\n\n1. [First](2-basics/01-first.md)\n",
+        "00-glossary.md": "# Glossary\n\nTerms used throughout.\n",
+        "2-basics/01-first.md": (
+            "# Chapter 1 — First\n\n*What comes first?*\n\n"
+            "State $s_t$ costs \\$5, not $5 or $10; see [next](02-second.md) or [docs](https://example.com).\n\n"
+            "```sh\necho $HOME\n```\n\n$$\nx = $y$\n$$\n"
+        ),
+        "2-basics/02-second.md": "# Second\n",
+        "2-basics/picture.png": "not markdown",
+        "10-advanced/notes/deep-dive.md": "Deep text.\n",
+        ".drafts/secret.md": "# Hidden\n\nSkipped.\n",
+    }
+    for name, text in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(text)
+    (folder / "empty").mkdir()
+
+    imported = import_folder(folder)
+    assert (imported.parts, imported.topics, imported.written) == (3, 5, 4)
+
+    book = client.get(f"/api/books/{imported.book_id}").json()
+    assert (book["status"], book["title"], book["description"]) == ("active", "Field notes", "Notes on things.")
+    outline = [(p["title"], [(t["number"], t["title"], t["written"]) for t in p["topics"]]) for p in book["parts"]]
+    assert outline == [
+        ("Introduction", [(1, "About this book", True), (2, "Glossary", True)]),
+        ("Basics", [(3, "Chapter 1 — First", True), (4, "Second", False)]),
+        ("Advanced", [(5, "Deep dive", True)]),
+    ]
+    first, second = book["parts"][1]["topics"]
+    assert first["brief"] == "What comes first?"
+
+    page = client.get(f"/api/topics/{first['id']}").json()["content"]
+    assert page.startswith("*What comes first?*")  # the heading is shown as the title, not in the page
+    assert "State $$s_t$$ costs \\$5, not $5 or $10; see next or [docs](https://example.com)." in page
+    assert "echo $HOME" in page and "x = $y$" in page  # code and display math are left alone
+    readme = client.get(f"/api/topics/{book['parts'][0]['topics'][0]['id']}").json()["content"]
+    assert readme == "*Notes on things.*\n\n1. First"
+
+    # A file with nothing under its heading is written by Claude when opened.
+    assert client.post(f"/api/topics/{second['id']}/write").status_code == 202
+
+    with pytest.raises(ValueError, match="No Markdown files"):
+        import_folder(folder / "empty")

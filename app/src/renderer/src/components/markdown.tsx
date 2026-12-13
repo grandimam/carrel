@@ -2,11 +2,18 @@
  * Markdown for pages (serif, reading size) and tutor replies (sans, chat size).
  * On pages, passages that threads were started from are highlighted and link
  * to their thread.
+ *
+ * Math is written in double dollars, `$$x$$` inline or `$$` on lines of their
+ * own for a display. Single dollars stay text, so prices aren't taken for math;
+ * books imported from Markdown have their `$x$` stored as `$$x$$`.
  */
 import { Check, Copy } from 'lucide-react'
 import { type ComponentProps, memo, type ReactNode, useState } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
+import 'katex/dist/katex.min.css'
+import ReactMarkdown, { type Components, type Options } from 'react-markdown'
+import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -187,6 +194,13 @@ function components(variant: Variant): Components {
 const PAGE = components('page')
 const CHAT = components('chat')
 
+const REMARK = [remarkGfm, [remarkMath, { singleDollarTextMath: false }]] satisfies Options['remarkPlugins']
+// Quotes are marked before math is rendered, while math is still in <code>, which they skip.
+const rehype = (anchors: Anchor[]): Options['rehypePlugins'] => [
+  ...(anchors.length ? [rehypeQuotes(anchors)] : []),
+  [rehypeKatex, { throwOnError: false, strict: 'ignore' }],
+]
+
 export const Markdown = memo(function Markdown({
   children,
   variant = 'page',
@@ -206,8 +220,8 @@ export const Markdown = memo(function Markdown({
       {...props}
     >
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={anchors.length ? [rehypeQuotes(anchors)] : []}
+        remarkPlugins={REMARK}
+        rehypePlugins={rehype(anchors)}
         components={variant === 'page' ? PAGE : CHAT}
       >
         {children}

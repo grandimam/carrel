@@ -1,4 +1,5 @@
-"""Command line: ``carrel serve`` runs the API, ``carrel seed`` adds the sample book."""
+"""Command line: ``carrel serve`` runs the API, ``carrel seed`` adds the sample book,
+``carrel import`` adds a folder of Markdown files as a book."""
 
 from __future__ import annotations
 
@@ -22,6 +23,9 @@ def main(argv: list[str] | None = None) -> None:
 
     commands.add_parser("seed", help="add the sample book 'Agent platforms'")
 
+    add = commands.add_parser("import", help="add a folder of Markdown files as a book")
+    add.add_argument("folder", type=Path, help="subfolders become parts, files become pages")
+
     args = parser.parse_args(argv)
     if args.data_dir:
         settings.data_dir = args.data_dir.expanduser().resolve()
@@ -32,6 +36,21 @@ def main(argv: list[str] | None = None) -> None:
 
         book_id = seed()
         print(f"Seeded 'Agent platforms' as book {book_id} in {settings.db_path}")
+        return
+
+    if args.command == "import":
+        from .importer import import_folder
+
+        try:
+            book = import_folder(args.folder)
+        except (OSError, ValueError) as e:
+            parser.exit(1, f"carrel import: {e}\n")
+        unwritten = book.topics - book.written
+        print(
+            f"Added '{book.title}' as book {book.book_id} in {settings.db_path}: "
+            f"{book.parts} parts, {book.topics} topics"
+            + (f", {unwritten} left for Claude to write" if unwritten else "")
+        )
         return
 
     import uvicorn

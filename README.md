@@ -119,6 +119,22 @@ A finished sample book, *Agent platforms*, needs no Claude access to read. Add i
 cd server && uv run carrel --data-dir "$HOME/Library/Application Support/Carrel" seed
 ```
 
+### Add your own Markdown
+
+A folder of Markdown files can become a book: each subfolder is a part and each file a topic, with
+the file's text as its page. A README at the top names the book and becomes its first page. You can
+start threads on these pages like any other.
+
+```sh
+# From source
+cd server && uv run carrel --data-dir "$HOME/Library/Application Support/Carrel" import ~/notes/my-book
+```
+
+Files are taken in name order, with numbers compared as numbers (`2-…` before `10-…`). A file's
+`# heading` becomes its title and its first paragraph the topic's summary. A file with nothing under
+its heading is left for Claude to write when you open it. Links to other files keep only their text,
+and math written as `$…$` or `$$…$$` is shown as math.
+
 Carrel keeps its data in `~/Library/Application Support/Carrel` on macOS, `~/.config/Carrel` on
 Linux and `%APPDATA%\Carrel` on Windows.
 

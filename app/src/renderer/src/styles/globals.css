@@ -170,6 +170,18 @@
     content: none;
   }
 
+  /* Math (KaTeX), a little closer to the text's size. A display that's wider
+     than the page scrolls on its own instead of widening the page. */
+  .katex {
+    font-size: 1.1em;
+  }
+  .katex-display {
+    margin: 0;
+    padding: 2px 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
   /* Loading placeholders. */
   .skeleton-bar {
     background: linear-gradient(90deg, var(--sunken) 25%, var(--ground) 50%, var(--sunken) 75%);
